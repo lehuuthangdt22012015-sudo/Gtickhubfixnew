@@ -1,0 +1,122 @@
+getgenv().Chest_Farm = true
+getgenv().Fly_Speed = 250 -- Tốc độ bay (studs/giây)
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+
+local LocalPlayer = Players.LocalPlayer
+local placeId = game.PlaceId
+
+if placeId == 2753915549 or placeId == 4442272183 or placeId == 7449423635 then
+	repeat task.wait() until game:IsLoaded()
+
+	local savedCFrame = nil
+	local isFlying = false
+	local SNAP_THRESHOLD = 10
+
+	task.spawn(function()
+		pcall(function()
+			ReplicatedStorage.Remotes.CommF_:InvokeServer("SetTeam", "Marines")
+		end)
+	end)
+
+	local function getRoot()
+		local char = LocalPlayer.Character
+		if not char then return nil end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if not hum or hum.Health <= 0 then return nil end
+		return char:FindFirstChild("HumanoidRootPart")
+	end
+
+	-- Tạm tắt va chạm khi đang bay để tránh kẹt tường/đất
+	RunService.Stepped:Connect(function()
+		if not getgenv().Chest_Farm or not isFlying then return end
+		local char = LocalPlayer.Character
+		if not char then return end
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") and part.CanCollide then
+				part.CanCollide = false
+			end
+		end
+	end)
+
+	-- Nếu đang đứng ở rương sau khi bay tới mà bị đẩy/tele lệch thì kéo về điểm đã lưu
+	RunService.Heartbeat:Connect(function()
+		if not getgenv().Chest_Farm or not savedCFrame or isFlying then return end
+		local root = getRoot()
+		if not root then return end
+
+		if (root.Position - savedCFrame.Position).Magnitude > SNAP_THRESHOLD then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			root.CFrame = savedCFrame
+		end
+	end)
+
+	local function flyTo(targetCF)
+		local root = getRoot()
+		if not root then return false end
+
+		local distance = (root.Position - targetCF.Position).Magnitude
+		local duration = math.max(distance / (getgenv().Fly_Speed or 250), 0.05)
+
+		isFlying = true
+		savedCFrame = nil -- Tạm xóa điểm lưu cũ trong lúc bay sang rương mới
+
+		-- Giữ nhân vật lơ lửng không rơi khi đang tween
+		local bodyVel = Instance.new("BodyVelocity")
+		bodyVel.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+		bodyVel.Velocity = Vector3.zero
+		bodyVel.Parent = root
+
+		local tween = TweenService:Create(
+			root,
+			TweenInfo.new(duration, Enum.EasingStyle.Linear),
+			{ CFrame = targetCF }
+		)
+
+		tween:Play()
+		tween.Completed:Wait()
+
+		if bodyVel and bodyVel.Parent then
+			bodyVel:Destroy()
+		end
+
+		-- Lưu điểm ngay lúc vừa bay chạm tới rương
+		savedCFrame = targetCF
+		isFlying = false
+		return true
+	end
+
+	task.spawn(function()
+		while task.wait(0.3) do
+			if getgenv().Chest_Farm then
+				pcall(function()
+					for _, obj in ipairs(workspace:GetDescendants()) do
+						if not getgenv().Chest_Farm then break end
+						if string.find(obj.Name, "Chest") and obj:IsA("BasePart") then
+							local root = getRoot()
+							if root then
+								local chestCF = obj.CFrame + Vector3.new(0, 2, 0)
+								local arrived = flyTo(chestCF)
+
+								if arrived then
+									local currentRoot = getRoot()
+									local touch = obj:FindFirstChildOfClass("TouchTransmitter")
+									if currentRoot and touch and typeof(firetouchinterest) == "function" then
+										firetouchinterest(currentRoot, obj, 0)
+										task.wait(0.05)
+										firetouchinterest(currentRoot, obj, 1)
+									end
+									task.wait(0.15)
+								end
+							end
+						end
+					end
+				end)
+			end
+		end
+	end)
+end

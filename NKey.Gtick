@@ -1,156 +1,87 @@
+getgenv().Chest_Farm = true
+
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 
-local player = Players.LocalPlayer
-local fruitFolder = ReplicatedStorage:WaitForChild("FruitStorage")
+local LocalPlayer = Players.LocalPlayer
+local placeId = game.PlaceId
 
---------------------------------------------------
--- GUI
---------------------------------------------------
+if placeId == 2753915549 or placeId == 4442272183 or placeId == 7449423635 then
+	repeat task.wait() until game:IsLoaded()
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "FruitViewer"
-gui.ResetOnSpawn = false
-gui.Parent = player:WaitForChild("PlayerGui")
+	local savedCFrame = nil
+	local isTeleporting = false
+	local SNAP_THRESHOLD = 10
 
-local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0,300,0,400)
-frame.Position = UDim2.new(0.02,0,0.1,0)
-frame.BackgroundColor3 = Color3.fromRGB(25,25,35)
-frame.Parent = gui
-Instance.new("UICorner", frame).CornerRadius = UDim.new(0,15)
-
-local stroke = Instance.new("UIStroke", frame)
-stroke.Color = Color3.fromRGB(0,170,255)
-stroke.Thickness = 2
-
---------------------------------------------------
--- DRAG (tối ưu, không loop thừa)
---------------------------------------------------
-
-local dragging = false
-local dragStart, startPos
-
-frame.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		dragging = true
-		dragStart = input.Position
-		startPos = frame.Position
-	end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		dragging = false
-	end
-end)
-
-UserInputService.InputChanged:Connect(function(input)
-	if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-		local delta = input.Position - dragStart
-		frame.Position = UDim2.new(
-			startPos.X.Scale,
-			startPos.X.Offset + delta.X,
-			startPos.Y.Scale,
-			startPos.Y.Offset + delta.Y
-		)
-	end
-end)
-
---------------------------------------------------
--- TITLE
---------------------------------------------------
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1,0,0,50)
-title.BackgroundTransparency = 1
-title.Text = "🍎 FRUIT STORAGE"
-title.TextColor3 = Color3.fromRGB(0,170,255)
-title.TextScaled = true
-title.Font = Enum.Font.GothamBold
-title.Parent = frame
-
---------------------------------------------------
--- SCROLL (dùng AutomaticCanvasSize để nhẹ hơn)
---------------------------------------------------
-
-local scroll = Instance.new("ScrollingFrame")
-scroll.Position = UDim2.new(0,10,0,60)
-scroll.Size = UDim2.new(1,-20,1,-70)
-scroll.ScrollBarThickness = 6
-scroll.BackgroundTransparency = 1
-scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-scroll.CanvasSize = UDim2.new(0,0,0,0)
-scroll.Parent = frame
-
-local layout = Instance.new("UIListLayout")
-layout.Padding = UDim.new(0,6)
-layout.Parent = scroll
-
---------------------------------------------------
--- GIVE FRUIT (KHÔNG DESTROY TOÀN BỘ → giảm lag)
---------------------------------------------------
-
-local debounce = false
-
-local function giveFruit(tool)
-	if debounce then return end
-	debounce = true
-	
-	local character = player.Character or player.CharacterAdded:Wait()
-	local humanoid = character:WaitForChild("Humanoid")
-	
-	-- Chỉ xóa tool trùng tên
-	for _, v in ipairs(player.Backpack:GetChildren()) do
-		if v:IsA("Tool") and v.Name == tool.Name then
-			v:Destroy()
-		end
-	end
-	
-	for _, v in ipairs(character:GetChildren()) do
-		if v:IsA("Tool") and v.Name == tool.Name then
-			v:Destroy()
-		end
-	end
-	
-	local clone = tool:Clone()
-	clone.Parent = player.Backpack
-	
-	humanoid:EquipTool(clone)
-	clone.CanBeDropped = false
-	
-	task.delay(0.4, function()
-		debounce = false
-	end)
-end
-
---------------------------------------------------
--- LOAD FRUIT (CHỈ GETCHILDREN → NHẸ)
---------------------------------------------------
-
-local fruits = fruitFolder:GetChildren()
-
-table.sort(fruits, function(a,b)
-	return string.lower(a.Name) < string.lower(b.Name)
-end)
-
-for _, tool in ipairs(fruits) do
-	if tool:IsA("Tool") then
-		
-		local button = Instance.new("TextButton")
-		button.Size = UDim2.new(1,0,0,38)
-		button.BackgroundColor3 = Color3.fromRGB(40,40,55)
-		button.Text = tool.Name
-		button.TextColor3 = Color3.new(1,1,1)
-		button.TextScaled = true
-		button.Font = Enum.Font.Gotham
-		button.BorderSizePixel = 0
-		button.Parent = scroll
-		Instance.new("UICorner", button).CornerRadius = UDim.new(0,8)
-		
-		button.MouseButton1Click:Connect(function()
-			giveFruit(tool)
+	task.spawn(function()
+		pcall(function()
+			ReplicatedStorage.Remotes.CommF_:InvokeServer("SetTeam", "Marines")
 		end)
+	end)
+
+	local function getRoot()
+		local char = LocalPlayer.Character
+		if not char then return nil end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if not hum or hum.Health <= 0 then return nil end
+		return char:FindFirstChild("HumanoidRootPart")
 	end
+
+	local function snapTo(root, cf)
+		if not root or not cf then return end
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.CFrame = cf
+	end
+
+	-- Nếu đang đứng ở rương mà bị đẩy/tele lệch quá ngưỡng thì kéo về điểm đã lưu
+	RunService.Heartbeat:Connect(function()
+		if not getgenv().Chest_Farm or not savedCFrame or isTeleporting then return end
+		local root = getRoot()
+		if not root then return end
+
+		if (root.Position - savedCFrame.Position).Magnitude > SNAP_THRESHOLD then
+			snapTo(root, savedCFrame)
+		end
+	end)
+
+	task.spawn(function()
+		while task.wait(0.35) do
+			if getgenv().Chest_Farm then
+				pcall(function()
+					for _, obj in ipairs(workspace:GetDescendants()) do
+						if not getgenv().Chest_Farm then break end
+						if string.find(obj.Name, "Chest") and obj:IsA("BasePart") then
+							local root = getRoot()
+							if root then
+								local chestCF = obj.CFrame + Vector3.new(0, 2, 0)
+
+								-- Lưu điểm ngay lúc sắp dịch chuyển chạm rương rồi dịch chuyển hẳn tới rương
+								isTeleporting = true
+								savedCFrame = chestCF
+								snapTo(root, chestCF)
+								isTeleporting = false
+
+								local touch = obj:FindFirstChildOfClass("TouchTransmitter")
+								if touch and typeof(firetouchinterest) == "function" then
+									firetouchinterest(root, obj, 0)
+									task.wait(0.05)
+									firetouchinterest(root, obj, 1)
+								end
+
+								-- Kiểm tra lại ngay sau khi chạm
+								local currentRoot = getRoot()
+								if currentRoot and (currentRoot.Position - savedCFrame.Position).Magnitude > SNAP_THRESHOLD then
+									snapTo(currentRoot, savedCFrame)
+								end
+
+								task.wait(0.15)
+							end
+						end
+					end
+				end)
+			end
+		end
+	end)
 end
